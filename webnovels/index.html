@@ -1601,6 +1601,7 @@ function frenchStoryView(id){
  return h;
 }
 
+window.__wn={savedState:savedState,restoreState:restoreState,render:render,notice:notice};
 if(!applyHash()){render();syncHash(false);}
 })();
 
@@ -1608,7 +1609,12 @@ if(!applyHash()){render();syncHash(false);}
 
 <!-- حساب القارئ والحفظ في الخادم -->
 <style>
-#acctBtn{position:fixed;top:10px;left:10px;z-index:9998;background:#1c2030;color:#ece5d3;border:1px solid #3a405c;border-radius:999px;padding:8px 14px;font-family:inherit;font-size:14px;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.35)}
+body{padding-top:62px}
+#acctBar{position:fixed;top:0;left:0;right:0;z-index:9998;background:#141826;border-bottom:2px solid #c9a45c;display:flex;align-items:center;justify-content:center;gap:10px;padding:9px 12px;box-shadow:0 4px 18px rgba(0,0,0,.45)}
+#acctBar .who{color:#ece5d3;font-size:15px;font-weight:700}
+#acctBar button{border-radius:999px;padding:9px 20px;font-family:inherit;font-size:16px;font-weight:800;cursor:pointer;border:1px solid #c9a45c;background:#c9a45c;color:#141826}
+#acctBar button.alt{background:transparent;color:#e8c87a}
+@media(max-width:480px){#acctBar{gap:7px;padding:8px 8px}#acctBar button{padding:9px 13px;font-size:15px}#acctBar .who{font-size:14px}}
 #acctModal{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.65);display:none;align-items:center;justify-content:center;padding:16px}
 #acctCard{background:#141826;color:#ece5d3;border:1px solid #3a405c;border-radius:16px;max-width:380px;width:100%;padding:22px;font-family:inherit}
 #acctCard h2{margin:0 0 8px;font-size:20px}
@@ -1618,7 +1624,7 @@ if(!applyHash()){render();syncHash(false);}
 #acctCard button.alt{background:#232842;color:#ece5d3}
 #acctMsg{font-size:14px;min-height:20px;color:#e8c87a}
 </style>
-<button id="acctBtn" type="button">تسجيل الدخول</button>
+<div id="acctBar" dir="rtl"><span class="who" id="acctWho">حساب القارئ</span><button id="acctBtn" type="button">تسجيل الدخول</button><button id="acctSignupBtn" type="button" class="alt">إنشاء حساب</button><button id="acctLogoutTop" type="button" class="alt" style="display:none">تسجيل الخروج</button></div>
 <div id="acctModal" dir="rtl"><div id="acctCard">
 <h2>حساب القارئ</h2>
 <p>سجّل الدخول ليُحفظ في الموقع نفسه: مكتبتك، وموضعك في كل رواية، وعملاتك، وإعداداتك، من أي جهاز.</p>
@@ -1633,13 +1639,18 @@ if(!applyHash()){render();syncHash(false);}
 <script>
 (function(){
 var SUPABASE_URL="https://xkqmxmrbezyozknumeqz.supabase.co";
-var SUPABASE_KEY="__SUPABASE_PUBLISHABLE_KEY__";
+var SUPABASE_KEY="sb_publishable_DbHjaX6Htc0_LDCKn141QA_luMTmqxd";
 var session=null,saveTimer=null,lastSent="";
 try{session=JSON.parse(localStorage.getItem("wn_session")||"null");}catch(e){}
 function configured(){return SUPABASE_KEY&&SUPABASE_KEY.indexOf("__")!==0;}
 function msg(t){document.getElementById("acctMsg").textContent=t||"";}
-function btn(){document.getElementById("acctBtn").textContent=session&&session.user?"حسابي ✓":"تسجيل الدخول";document.getElementById("acctLogout").style.display=session?"block":"none";}
-function headers(auth){var h={"apikey":SUPABASE_KEY,"Content-Type":"application/json"};if(auth&&session)h["Authorization"]="Bearer "+session.access_token;else h["Authorization"]="Bearer "+SUPABASE_KEY;return h;}
+function btn(){var inn=!!(session&&session.user);
+ document.getElementById("acctWho").textContent=inn?"أنت داخل بحسابك ✓":"حساب القارئ";
+ document.getElementById("acctBtn").textContent=inn?"حسابي":"تسجيل الدخول";
+ document.getElementById("acctSignupBtn").style.display=inn?"none":"";
+ document.getElementById("acctLogoutTop").style.display=inn?"":"none";
+ document.getElementById("acctLogout").style.display=session?"block":"none";}
+function headers(auth){var h={"apikey":SUPABASE_KEY,"Content-Type":"application/json"};if(auth&&session)h["Authorization"]="Bearer "+session.access_token;return h;}
 function storeSession(s){session=s;try{if(s)localStorage.setItem("wn_session",JSON.stringify(s));else localStorage.removeItem("wn_session");}catch(e){}btn();}
 async function refresh(){
  if(!session||!session.refresh_token)return false;
@@ -1654,15 +1665,15 @@ async function pull(){
  if(!r.ok)return;
  var rows=await r.json();
  if(rows.length&&rows[0].state&&Object.keys(rows[0].state).length){
-   restoreState(rows[0].state);lastSent=JSON.stringify(savedState(true));
-   if(typeof render==="function")render();
-   if(typeof notice==="function")notice("تمت استعادة مكتبتك وموضع قراءتك من حسابك");
+   window.__wn.restoreState(rows[0].state);lastSent=JSON.stringify(window.__wn.savedState(true));
+   window.__wn.render();
+   window.__wn.notice("تمت استعادة مكتبتك وموضع قراءتك من حسابك");
  }else{push(true);}
 }
 async function push(force){
  if(!configured()||!session||!session.user)return;
  var payload;
- try{payload=JSON.stringify(savedState(true));}catch(e){return;}
+ try{payload=JSON.stringify(window.__wn.savedState(true));}catch(e){return;}
  if(!force&&payload===lastSent)return;
  var r=await fetch(SUPABASE_URL+"/rest/v1/reader_state",{method:"POST",keepalive:true,
    headers:Object.assign(headers(true),{"Prefer":"resolution=merge-duplicates,return=minimal"}),
@@ -1671,7 +1682,7 @@ async function push(force){
  if(r.ok)lastSent=payload;
 }
 function schedule(){clearTimeout(saveTimer);saveTimer=setTimeout(function(){push(false);},800);}
-if(typeof syncHash==="function"){var _syncHash=syncHash;syncHash=function(p){_syncHash(p);schedule();};}
+window.addEventListener("hashchange",schedule);document.addEventListener("click",function(){setTimeout(schedule,300);});
 setInterval(function(){push(false);},5000);
 document.addEventListener("visibilitychange",function(){if(document.hidden)push(false);});
 window.addEventListener("beforeunload",function(){push(false);});
@@ -1683,15 +1694,26 @@ async function auth(path){
  msg("جارٍ التنفيذ…");
  var r=await fetch(SUPABASE_URL+path,{method:"POST",headers:headers(false),body:JSON.stringify({email:email,password:password})});
  var d=await r.json().catch(function(){return{};});
- if(!r.ok){msg(d.msg||d.message||d.error_description||"تعذّر التنفيذ، تحقق من البيانات.");return;}
+ if(!r.ok){var e=String(d.msg||d.message||d.error_description||"");
+  if(/invalid login/i.test(e))msg("البريد أو كلمة المرور غير صحيحة، أو لا يوجد حساب بهذا البريد بعد. جرّب إنشاء حساب جديد.");
+  else if(/already registered|already exists/i.test(e))msg("يوجد حساب بهذا البريد من قبل، سجّل الدخول به.");
+  else if(/not confirmed/i.test(e))msg("حسابك يحتاج تأكيد البريد أولًا، تحقق من بريدك.");
+  else msg("تعذّر التنفيذ، تحقق من البيانات وعاود المحاولة.");return;}
  if(d.access_token){storeSession(d);msg("تم تسجيل الدخول، يُحفظ تقدمك في الموقع الآن.");await pull();}
  else msg("تم إنشاء الحساب، تحقق من بريدك لتأكيده ثم سجّل الدخول.");
 }
-document.getElementById("acctBtn").onclick=function(){document.getElementById("acctModal").style.display="flex";btn();};
+function openAcct(signup){document.getElementById("acctModal").style.display="flex";btn();
+ msg(signup?"أنشئ حسابًا جديدًا ببريدك وكلمة مرور من 6 أحرف على الأقل.":"");
+ document.getElementById("acctEmail").focus();}
+document.getElementById("acctBtn").onclick=function(){openAcct(false);};
+document.getElementById("acctSignupBtn").onclick=function(){openAcct(true);};
 document.getElementById("acctClose").onclick=function(){document.getElementById("acctModal").style.display="none";};
 document.getElementById("acctLogin").onclick=function(){auth("/auth/v1/token?grant_type=password");};
 document.getElementById("acctSignup").onclick=function(){auth("/auth/v1/signup");};
-document.getElementById("acctLogout").onclick=async function(){await push(true);storeSession(null);msg("تم تسجيل الخروج.");};
+async function doLogout(){await push(true);try{await fetch(SUPABASE_URL+"/auth/v1/logout",{method:"POST",headers:headers(true)});}catch(e){}
+ storeSession(null);msg("تم تسجيل الخروج.");}
+document.getElementById("acctLogout").onclick=doLogout;
+document.getElementById("acctLogoutTop").onclick=doLogout;
 btn();
 if(configured()&&session&&session.user){pull();}
 })();
