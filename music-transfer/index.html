@@ -70,11 +70,22 @@ body{padding-bottom:96px}
 </ul>
 </details>
 </section>
+<section class="card" data-tab="accounts" id="settings">
+<h2>Settings</h2>
+<p class="note">Your connected account, transfer choices and app preferences. Everything is stored only on this device.</p>
+<div id="profileList"></div>
+<label style="font-weight:400"><input type="checkbox" id="setPrivate" style="width:auto" onchange="saveSettings()"> Create new playlists as private</label>
+<label style="font-weight:400"><input type="checkbox" id="setIsrc" style="width:auto" onchange="saveSettings()"> Match by ISRC first when available</label>
+<label style="font-weight:400"><input type="checkbox" id="setSkipDup" style="width:auto" onchange="saveSettings()"> Sync: skip tracks already on the target</label>
+<label>Default target account</label><select id="setDefaultTarget" onchange="saveSettings()"></select>
+<button class="btn btn2" onclick="clearAllData()">Disconnect all and clear keys</button>
+<p class="note" id="settingsMsg"></p>
+</section>
 <section class="card" id="myPlaylists" data-tab="account">
 <h2>My playlists</h2>
 <label>Source account</label><select id="plSource"></select>
 <button class="btn" onclick="loadMyPlaylists()">Load my playlists</button>
-<div id="plList"></div>
+<div id="plList"></div><div id="trackPicker"></div>
 <label>Target account</label><select id="plTarget"></select>
 <label>New playlist name on target</label><input id="newPlName" value="Ftransfer music playlist">
 <button class="btn" onclick="transferSelected()">Transfer selected playlist (no track limit)</button>
@@ -101,7 +112,7 @@ body{padding-bottom:96px}
 <textarea id="tracks" placeholder="Example:&#10;Ed Sheeran - Shape of You&#10;Imagine Dragons - Believer"></textarea>
 <p class="note">Have a playlist file? Use the File Transfer tab below.</p>
 <p class="note">Important: transferring directly inside your account requires connecting each platform account and approving access. Here the transfer works without API keys: we read the public link, file or pasted tracks, then prepare every track with a search link on the target platform and a file ready to import. Sync is available above after connecting your accounts.</p>
-<button class="btn" onclick="start()">Start Transfer</button>
+<button class="btn btn2" onclick="previewManualTracks()">Choose tracks</button><div id="manualPicker"></div><button class="btn" onclick="start()">Start Transfer</button>
 </section>
 <section class="card" id="result" data-tab="playlist" hidden>
 <h2>4 · Transfer result</h2>
@@ -163,7 +174,7 @@ function parse(text){
  }).filter(Boolean);
 }
 function start(){
- parsed=parse(document.getElementById('tracks').value);
+ parsed=(typeof manualTracks!=='undefined'&&manualTracks.length)?manualTracks.filter(t=>t._sel!==false):parse(document.getElementById('tracks').value);
  const link=document.getElementById('link').value.trim();
  const d=services.find(s=>s.id===dst),s=services.find(x=>x.id===src);
  const box=document.getElementById('result');box.hidden=false;
@@ -276,7 +287,7 @@ async function loadMyPlaylists(){
 async function selectPlaylist(i){
  selectedPlaylist=myPlaylists[i];const id=document.getElementById('plSource').value;
  document.getElementById('transferMsg').textContent='Loading tracks...';
- try{const tracks=await loadTracks(id,selectedPlaylist.id);selectedPlaylist.tracks=tracks;
+ try{const tracks=await loadTracks(id,selectedPlaylist.id);selectedPlaylist.tracks=tracks;tracks.forEach(t=>t._sel=true);renderTrackPicker();
   document.getElementById('tracks').value=tracks.map(t=>(t.artist?t.artist+' - ':'')+t.title).join('\n');
   document.getElementById('newPlName').value=selectedPlaylist.name;
   document.getElementById('transferMsg').textContent=tracks.length+' tracks loaded from "'+selectedPlaylist.name+'". Choose a connected target and transfer, or use Start Transfer below.';
@@ -284,7 +295,7 @@ async function selectPlaylist(i){
 }
 async function searchTrack(id,t){
  const q=encodeURIComponent(((t.artist?t.artist+' ':'')+t.title));
- if(id==='spotify'){const query=t.isrc?'isrc:'+t.isrc:decodeURIComponent(q);const d=await api(id,'https://api.spotify.com/v1/search?type=track&limit=1&q='+encodeURIComponent(query));return d.tracks.items[0]&&d.tracks.items[0].uri}
+ if(id==='spotify'){const query=(t.isrc&&ftmSettings.isrcFirst)?'isrc:'+t.isrc:decodeURIComponent(q);const d=await api(id,'https://api.spotify.com/v1/search?type=track&limit=1&q='+encodeURIComponent(query));return d.tracks.items[0]&&d.tracks.items[0].uri}
  if(id==='ytmusic'){const d=await api(id,`https://www.googleapis.com/youtube/v3/search?part=id&type=video&maxResults=1&q=${q}`);return d.items[0]&&d.items[0].id.videoId}
  if(id==='deezer'){const d=await api(id,'https://api.deezer.com/search?q='+q);return d.data[0]&&d.data[0].id}
  if(id==='soundcloud'){const d=await api(id,'https://api.soundcloud.com/tracks?q='+q+'&limit=1');return d[0]&&d[0].id}
@@ -292,10 +303,10 @@ async function searchTrack(id,t){
  return null;
 }
 async function createPlaylist(id,name){
- if(id==='spotify'){const me=await api(id,'https://api.spotify.com/v1/me');const d=await api(id,`https://api.spotify.com/v1/users/${me.id}/playlists`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,public:false})});return d.id}
- if(id==='ytmusic'){const d=await api(id,'https://www.googleapis.com/youtube/v3/playlists?part=snippet,status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({snippet:{title:name},status:{privacyStatus:'private'}})});return d.id}
+ if(id==='spotify'){const me=await api(id,'https://api.spotify.com/v1/me');const d=await api(id,`https://api.spotify.com/v1/users/${me.id}/playlists`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,public:!ftmSettings.privatePlaylist})});return d.id}
+ if(id==='ytmusic'){const d=await api(id,'https://www.googleapis.com/youtube/v3/playlists?part=snippet,status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({snippet:{title:name},status:{privacyStatus:ftmSettings.privatePlaylist?'private':'public'}})});return d.id}
  if(id==='deezer'){const d=await api(id,'https://api.deezer.com/user/me/playlists',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({title:name})});return String(d.id)}
- if(id==='soundcloud'){const d=await api(id,'https://api.soundcloud.com/playlists',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playlist:{title:name,sharing:'private',tracks:[]}})});return String(d.id)}
+ if(id==='soundcloud'){const d=await api(id,'https://api.soundcloud.com/playlists',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playlist:{title:name,sharing:ftmSettings.privatePlaylist?'private':'public',tracks:[]}})});return String(d.id)}
  if(id==='apple'){const d=await MusicKit.getInstance().api.music('/v1/me/library/playlists',{method:'POST',body:{attributes:{name}}});return d.data.data[0].id}
  throw new Error(svcName(id)+' playlist creation is not available.');
 }
@@ -317,7 +328,7 @@ async function transferTracks(target,tracks,name,existingId,msgEl){
 async function transferSelected(){
  const msg=document.getElementById('transferMsg');
  if(!selectedPlaylist||!selectedPlaylist.tracks){alert('Load and select a playlist first.');return}
- try{await transferTracks(document.getElementById('plTarget').value,selectedPlaylist.tracks,document.getElementById('newPlName').value||selectedPlaylist.name,null,msg)}
+ try{const chosen=selectedTracks();if(!chosen.length){alert('Choose at least one track.');return}await transferTracks(document.getElementById('plTarget').value,chosen,document.getElementById('newPlName').value||selectedPlaylist.name,null,msg)}
  catch(e){msg.textContent=e.message}
 }
 function renderSync(){
@@ -327,7 +338,7 @@ function renderSync(){
 function saveSync(){
  if(!selectedPlaylist){alert('Load and select a source playlist first.');return}
  const jobs=store.get('ftm_sync',[]);
- jobs.push({source:document.getElementById('plSource').value,target:document.getElementById('plTarget').value,sourceId:selectedPlaylist.id,targetId:null,name:selectedPlaylist.name,every:Number(document.getElementById('syncEvery').value),lastRun:0});
+ jobs.push({selectedKeys:selectedTracks().map(t=>(t.artist+'|'+t.title).toLowerCase()),source:document.getElementById('plSource').value,target:document.getElementById('plTarget').value,sourceId:selectedPlaylist.id,targetId:null,name:selectedPlaylist.name,every:Number(document.getElementById('syncEvery').value),lastRun:0});
  store.set('ftm_sync',jobs);renderSync();document.getElementById('syncMsg').textContent='Sync saved. Run it now or leave this page open for automatic checks.';
 }
 function deleteSync(i){const jobs=store.get('ftm_sync',[]);jobs.splice(i,1);store.set('ftm_sync',jobs);renderSync()}
@@ -336,8 +347,8 @@ async function runAllSync(manual){
  for(const j of jobs){
   if(!manual&&(!j.every||Date.now()-j.lastRun<j.every))continue;
   try{msg.textContent='Syncing "'+j.name+'"...';const tracks=await loadTracks(j.source,j.sourceId);
-   let toAdd=tracks;
-   if(j.targetId){try{const existing=await loadTracks(j.target,j.targetId);const have=new Set(existing.map(t=>(t.artist+'|'+t.title).toLowerCase()));toAdd=tracks.filter(t=>!have.has((t.artist+'|'+t.title).toLowerCase()))}catch(e){}}
+   let toAdd=j.selectedKeys&&j.selectedKeys.length?tracks.filter(t=>j.selectedKeys.includes((t.artist+'|'+t.title).toLowerCase())):tracks;
+   if(j.targetId&&ftmSettings.skipDuplicates){try{const existing=await loadTracks(j.target,j.targetId);const have=new Set(existing.map(t=>(t.artist+'|'+t.title).toLowerCase()));toAdd=tracks.filter(t=>!have.has((t.artist+'|'+t.title).toLowerCase()))}catch(e){}}
    j.targetId=await transferTracks(j.target,toAdd,j.name,j.targetId,msg);j.lastRun=Date.now();changed=true;
   }catch(e){msg.textContent='Sync failed: '+e.message}
  }
@@ -345,6 +356,78 @@ async function runAllSync(manual){
 }
 setInterval(()=>runAllSync(false),60000);
 handleCallback();
+</script>
+<script>
+// Ftransfer music settings, account profile and track selection.
+let ftmSettings=Object.assign({privatePlaylist:true,isrcFirst:true,skipDuplicates:true,defaultTarget:'ytmusic'},store.get('ftm_settings',{}));
+function saveSettings(){
+ ftmSettings.privatePlaylist=document.getElementById('setPrivate').checked;
+ ftmSettings.isrcFirst=document.getElementById('setIsrc').checked;
+ ftmSettings.skipDuplicates=document.getElementById('setSkipDup').checked;
+ ftmSettings.defaultTarget=document.getElementById('setDefaultTarget').value;
+ store.set('ftm_settings',ftmSettings);
+ const t=document.getElementById('plTarget');if(t)t.value=ftmSettings.defaultTarget;
+ document.getElementById('settingsMsg').textContent='Settings saved on this device.';
+}
+function renderSettings(){
+ const p=document.getElementById('setPrivate');if(!p)return;
+ p.checked=ftmSettings.privatePlaylist;document.getElementById('setIsrc').checked=ftmSettings.isrcFirst;document.getElementById('setSkipDup').checked=ftmSettings.skipDuplicates;
+ const sel=document.getElementById('setDefaultTarget');
+ sel.innerHTML=ACCOUNT_SERVICES.filter(s=>!s.unsupported).map(s=>`<option value="${s.id}">${s.name}</option>`).join('');
+ sel.value=ftmSettings.defaultTarget;
+ const box=document.getElementById('profileList');
+ const connected=ACCOUNT_SERVICES.filter(s=>isConnected(s.id));
+ box.innerHTML=connected.length?connected.map(s=>{const pr=(tokens[s.id]||{}).profile||{};return `<div class="track"><span>${pr.avatar?`<img src="${pr.avatar}" alt="" style="width:38px;height:38px;border-radius:50%;vertical-align:middle;margin-right:10px">`:''}<b>${(pr.name||s.name).replace(/</g,'&lt;')}</b> · ${s.name}${pr.detail?' · '+String(pr.detail).replace(/</g,'&lt;'):''}</span><button class="btn btn2" onclick="fetchProfile('${s.id}').then(renderAccounts)">Refresh profile</button></div>`}).join(''):'<p class="note">No account connected yet. Connect one above and your profile will appear here.</p>';
+}
+async function fetchProfile(id){
+ try{
+  let pr=null;
+  if(id==='spotify'){const d=await api(id,'https://api.spotify.com/v1/me');pr={name:d.display_name||d.id,detail:d.email||'',avatar:d.images&&d.images[0]&&d.images[0].url}}
+  else if(id==='ytmusic'){const d=await api(id,'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true');const c=d.items&&d.items[0];if(c)pr={name:c.snippet.title,detail:'YouTube channel',avatar:c.snippet.thumbnails&&c.snippet.thumbnails.default&&c.snippet.thumbnails.default.url}}
+  else if(id==='deezer'){const d=await api(id,'https://api.deezer.com/user/me');pr={name:d.name,detail:d.email||'',avatar:d.picture_medium||d.picture}}
+  else if(id==='soundcloud'){const d=await api(id,'https://api.soundcloud.com/me');pr={name:d.username,detail:d.full_name||'',avatar:d.avatar_url}}
+  else if(id==='apple'){pr={name:'Apple Music',detail:'Connected with MusicKit'}}
+  if(pr&&tokens[id]){tokens[id].profile=pr;store.set('ftm_tokens',tokens)}
+ }catch(e){}
+ renderSettings();
+}
+function clearAllData(){
+ if(!confirm('Disconnect all accounts and clear saved keys on this device?'))return;
+ tokens={};cfg={};store.set('ftm_tokens',tokens);store.set('ftm_config',cfg);renderAccounts();
+ document.getElementById('settingsMsg').textContent='All accounts disconnected and keys cleared.';
+}
+// Track selection, one by one, before transfer.
+function trackLabel(t){return ((t.artist?t.artist+' - ':'')+t.title).replace(/</g,'&lt;')}
+function renderTrackPicker(){
+ const box=document.getElementById('trackPicker');if(!box||!selectedPlaylist||!selectedPlaylist.tracks)return;
+ const sel=selectedPlaylist.tracks.filter(t=>t._sel!==false).length;
+ box.innerHTML=`<h3>Choose tracks to transfer</h3><p class="note">${sel} / ${selectedPlaylist.tracks.length} selected. Uncheck the tracks you do not want.</p>
+ <button class="btn btn2" onclick="selectAllTracks(true)">Select all</button><button class="btn btn2" onclick="selectAllTracks(false)">Select none</button>
+ <input id="trackFilter" placeholder="Filter tracks..." oninput="filterTracks(this.value)" style="margin:10px 0">
+ <div id="trackRows" style="max-height:420px;overflow:auto">${selectedPlaylist.tracks.map((t,i)=>`<label class="track" data-label="${trackLabel(t).toLowerCase().replace(/"/g,'')}" style="font-weight:400;justify-content:flex-start"><input type="checkbox" style="width:auto" ${t._sel!==false?'checked':''} onchange="toggleTrack(${i},this.checked)"> <span>${i+1}. ${trackLabel(t)}</span></label>`).join('')}</div>`;
+ if(typeof applyLang==='function'&&ftmLang!=='en')applyLang(ftmLang);
+}
+function toggleTrack(i,on){selectedPlaylist.tracks[i]._sel=on;renderTrackPicker()}
+function selectAllTracks(on){selectedPlaylist.tracks.forEach(t=>t._sel=on);renderTrackPicker()}
+function filterTracks(q){q=q.toLowerCase();document.querySelectorAll('#trackRows .track').forEach(r=>r.style.display=r.dataset.label.includes(q)?'':'none')}
+function selectedTracks(){return selectedPlaylist&&selectedPlaylist.tracks?selectedPlaylist.tracks.filter(t=>t._sel!==false):[]}
+// Manual playlist track selection.
+let manualTracks=[];
+function previewManualTracks(){
+ manualTracks=parse(document.getElementById('tracks').value);manualTracks.forEach(t=>t._sel=true);
+ const box=document.getElementById('manualPicker');
+ box.innerHTML=manualTracks.length?`<h3>Choose tracks to transfer</h3><p class="note">${manualTracks.length} / ${manualTracks.length} selected. Uncheck the tracks you do not want, then start the transfer.</p><button class="btn btn2" onclick="selectAllManual(true)">Select all</button><button class="btn btn2" onclick="selectAllManual(false)">Select none</button><div style="max-height:360px;overflow:auto">${manualTracks.map((t,i)=>`<label class="track" style="font-weight:400;justify-content:flex-start"><input type="checkbox" style="width:auto" checked onchange="manualTracks[${i}]._sel=this.checked"> <span>${i+1}. ${trackLabel(t)}</span></label>`).join('')}</div>`:'<p class="note">Paste your tracks first.</p>';
+ if(typeof applyLang==='function'&&ftmLang!=='en')applyLang(ftmLang);
+}
+function selectAllManual(on){manualTracks.forEach(t=>t._sel=on);previewManualTracksKeep()}
+function previewManualTracksKeep(){
+ const box=document.getElementById('manualPicker');const sel=manualTracks.filter(t=>t._sel!==false).length;
+ box.innerHTML=`<h3>Choose tracks to transfer</h3><p class="note">${sel} / ${manualTracks.length} selected. Uncheck the tracks you do not want, then start the transfer.</p><button class="btn btn2" onclick="selectAllManual(true)">Select all</button><button class="btn btn2" onclick="selectAllManual(false)">Select none</button><div style="max-height:360px;overflow:auto">${manualTracks.map((t,i)=>`<label class="track" style="font-weight:400;justify-content:flex-start"><input type="checkbox" style="width:auto" ${t._sel!==false?'checked':''} onchange="manualTracks[${i}]._sel=this.checked"> <span>${i+1}. ${trackLabel(t)}</span></label>`).join('')}</div>`;
+ if(typeof applyLang==='function'&&ftmLang!=='en')applyLang(ftmLang);
+}
+const _renderAccounts=renderAccounts;
+renderAccounts=function(){_renderAccounts();renderSettings()};
+document.addEventListener('DOMContentLoaded',()=>{renderSettings();ACCOUNT_SERVICES.forEach(s=>{if(isConnected(s.id)&&!(tokens[s.id]||{}).profile)fetchProfile(s.id)})});
 </script>
 <script>
 // Ftransfer music languages: English, Arabic (fusha), Spanish, French.
@@ -420,7 +503,22 @@ const I18N={
 "Paste your tracks or upload a file first.":{ar:"الصق أغانيك أو ارفع ملفا أولا.",es:"Pega tus canciones o sube un archivo primero.",fr:"Collez vos titres ou importez un fichier d'abord."},
 "Playlist copied":{ar:"نسخت القائمة",es:"Lista copiada",fr:"Liste copiée"},
 "Load and select a playlist first.":{ar:"حمّل واختر قائمة أولا.",es:"Carga y selecciona una lista primero.",fr:"Chargez et sélectionnez une liste d'abord."},
-"Load and select a source playlist first.":{ar:"حمّل واختر قائمة مصدر أولا.",es:"Carga y selecciona una lista de origen primero.",fr:"Chargez et sélectionnez une liste source d'abord."}
+"Load and select a source playlist first.":{ar:"حمّل واختر قائمة مصدر أولا.",es:"Carga y selecciona una lista de origen primero.",fr:"Chargez et sélectionnez une liste source d'abord."},
+"Settings":{ar:"الإعدادات",es:"Ajustes",fr:"Paramètres"},
+"Your connected account, transfer choices and app preferences. Everything is stored only on this device.":{ar:"حسابك المربوط وخيارات النقل وتفضيلات التطبيق. كل شيء يحفظ على هذا الجهاز فقط.",es:"Tu cuenta conectada, opciones de transferencia y preferencias. Todo se guarda solo en este dispositivo.",fr:"Votre compte connecté, vos choix de transfert et vos préférences. Tout est stocké uniquement sur cet appareil."},
+"Create new playlists as private":{ar:"أنشئ القوائم الجديدة خاصة",es:"Crear listas nuevas como privadas",fr:"Créer les nouvelles listes en privé"},
+"Match by ISRC first when available":{ar:"طابق برقم ISRC أولا عند توفره",es:"Buscar por ISRC primero si está disponible",fr:"Correspondance par ISRC d'abord si disponible"},
+"Sync: skip tracks already on the target":{ar:"المزامنة: تخط الأغاني الموجودة في الهدف",es:"Sincronización: omitir canciones ya en el destino",fr:"Synchronisation : ignorer les titres déjà sur la cible"},
+"Default target account":{ar:"حساب الهدف الافتراضي",es:"Cuenta de destino predeterminada",fr:"Compte cible par défaut"},
+"Disconnect all and clear keys":{ar:"افصل الكل وامسح المفاتيح",es:"Desconectar todo y borrar claves",fr:"Tout déconnecter et effacer les clés"},
+"Settings saved on this device.":{ar:"حفظت الإعدادات على هذا الجهاز.",es:"Ajustes guardados en este dispositivo.",fr:"Paramètres enregistrés sur cet appareil."},
+"No account connected yet. Connect one above and your profile will appear here.":{ar:"لا حساب مربوط بعد. اربط حسابا في الأعلى وسيظهر ملفك هنا.",es:"Aún no hay cuenta conectada. Conecta una arriba y tu perfil aparecerá aquí.",fr:"Aucun compte connecté. Connectez-en un ci-dessus et votre profil apparaîtra ici."},
+"Refresh profile":{ar:"حدّث الملف",es:"Actualizar perfil",fr:"Actualiser le profil"},
+"Choose tracks to transfer":{ar:"اختر الأغاني للنقل",es:"Elige las canciones a transferir",fr:"Choisissez les titres à transférer"},
+"Select all":{ar:"اختر الكل",es:"Seleccionar todo",fr:"Tout sélectionner"},
+"Select none":{ar:"لا تختر شيئا",es:"No seleccionar ninguna",fr:"Ne rien sélectionner"},
+"Choose tracks":{ar:"اختر الأغاني",es:"Elegir canciones",fr:"Choisir les titres"},
+"All accounts disconnected and keys cleared.":{ar:"فصلت كل الحسابات ومسحت المفاتيح.",es:"Todas las cuentas desconectadas y claves borradas.",fr:"Tous les comptes déconnectés et clés effacées."},
 };
 let ftmLang=localStorage.getItem('ftm_lang')||'en';
 const origText=new WeakMap();
