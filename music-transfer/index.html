@@ -88,6 +88,17 @@ body{padding-bottom:96px}
 <div id="plList"></div><div id="trackPicker"></div>
 <label>Target account</label><select id="plTarget"></select>
 <label>New playlist name on target</label><input id="newPlName" value="Ftransfer music playlist">
+<label>Where should it go on the target account?</label>
+<select id="destType" onchange="renderDest()">
+<option value="new">New playlist</option>
+<option value="existing">Existing playlist</option>
+<option value="favorites">Favorites / Liked</option>
+</select>
+<div id="destExisting" hidden>
+<button class="btn btn2" onclick="loadTargetPlaylists()">Load target playlists</button>
+<label>Choose the existing playlist</label><select id="destPlaylist"></select>
+</div>
+<p class="note" id="destNote"></p>
 <button class="btn" onclick="transferSelected()">Transfer selected playlist (no track limit)</button>
 <p class="note" id="transferMsg"></p>
 </section>
@@ -316,19 +327,19 @@ async function addTracks(id,plId,ids){
  if(id==='deezer'){for(let i=0;i<ids.length;i+=100)await api(id,`https://api.deezer.com/playlist/${plId}/tracks`,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({songs:ids.slice(i,i+100).join(',')})});return}
  if(id==='soundcloud'||id==='apple')throw new Error(svcName(id)+': playlist created, adding tracks needs the service write scope verified on your app — tracks are listed in the result for manual adding.');
 }
-async function transferTracks(target,tracks,name,existingId,msgEl){
+async function transferTracks(target,tracks,name,dest,msgEl){
  if(!isConnected(target))throw new Error('Connect '+svcName(target)+' first.');
- const plId=existingId||await createPlaylist(target,name);
+ const destType=(dest&&dest.type)||(dest?'existing':'new');const existingId=(dest&&dest.existingId)||(typeof dest==='string'?dest:null);const plId=destType==='favorites'?null:(existingId||await createPlaylist(target,name));
  const found=[],missing=[];
  for(let i=0;i<tracks.length;i++){msgEl.textContent=`Matching ${i+1} / ${tracks.length} on ${svcName(target)}...`;try{const hit=await searchTrack(target,tracks[i]);if(hit)found.push(hit);else missing.push(tracks[i])}catch(e){missing.push(tracks[i])}}
- await addTracks(target,plId,found);
+ if(destType==='favorites')await addFavorites(target,found);else await addTracks(target,plId,found);
  msgEl.textContent=`Done: ${found.length} added to ${svcName(target)}, ${missing.length} not found.`+(missing.length?' Not found: '+missing.map(t=>t.title).join(', '):'');
- return plId;
+ return destType==='favorites'?'favorites':plId;
 }
 async function transferSelected(){
  const msg=document.getElementById('transferMsg');
  if(!selectedPlaylist||!selectedPlaylist.tracks){alert('Load and select a playlist first.');return}
- try{const chosen=selectedTracks();if(!chosen.length){alert('Choose at least one track.');return}await transferTracks(document.getElementById('plTarget').value,chosen,document.getElementById('newPlName').value||selectedPlaylist.name,null,msg)}
+ try{const chosen=selectedTracks();if(!chosen.length){alert('Choose at least one track.');return}const dest=chosenDestination();if(dest.type==='existing'&&!dest.existingId){alert('Load and choose an existing playlist first.');return}await transferTracks(document.getElementById('plTarget').value,chosen,document.getElementById('newPlName').value||selectedPlaylist.name,dest,msg)}
  catch(e){msg.textContent=e.message}
 }
 function renderSync(){
@@ -338,7 +349,7 @@ function renderSync(){
 function saveSync(){
  if(!selectedPlaylist){alert('Load and select a source playlist first.');return}
  const jobs=store.get('ftm_sync',[]);
- jobs.push({selectedKeys:selectedTracks().map(t=>(t.artist+'|'+t.title).toLowerCase()),source:document.getElementById('plSource').value,target:document.getElementById('plTarget').value,sourceId:selectedPlaylist.id,targetId:null,name:selectedPlaylist.name,every:Number(document.getElementById('syncEvery').value),lastRun:0});
+ jobs.push({destType:document.getElementById('destType').value,destExistingId:chosenDestination().existingId,selectedKeys:selectedTracks().map(t=>(t.artist+'|'+t.title).toLowerCase()),source:document.getElementById('plSource').value,target:document.getElementById('plTarget').value,sourceId:selectedPlaylist.id,targetId:null,name:selectedPlaylist.name,every:Number(document.getElementById('syncEvery').value),lastRun:0});
  store.set('ftm_sync',jobs);renderSync();document.getElementById('syncMsg').textContent='Sync saved. Run it now or leave this page open for automatic checks.';
 }
 function deleteSync(i){const jobs=store.get('ftm_sync',[]);jobs.splice(i,1);store.set('ftm_sync',jobs);renderSync()}
@@ -348,8 +359,8 @@ async function runAllSync(manual){
   if(!manual&&(!j.every||Date.now()-j.lastRun<j.every))continue;
   try{msg.textContent='Syncing "'+j.name+'"...';const tracks=await loadTracks(j.source,j.sourceId);
    let toAdd=j.selectedKeys&&j.selectedKeys.length?tracks.filter(t=>j.selectedKeys.includes((t.artist+'|'+t.title).toLowerCase())):tracks;
-   if(j.targetId&&ftmSettings.skipDuplicates){try{const existing=await loadTracks(j.target,j.targetId);const have=new Set(existing.map(t=>(t.artist+'|'+t.title).toLowerCase()));toAdd=tracks.filter(t=>!have.has((t.artist+'|'+t.title).toLowerCase()))}catch(e){}}
-   j.targetId=await transferTracks(j.target,toAdd,j.name,j.targetId,msg);j.lastRun=Date.now();changed=true;
+   if(j.targetId&&j.targetId!=='favorites'&&ftmSettings.skipDuplicates){try{const existing=await loadTracks(j.target,j.targetId);const have=new Set(existing.map(t=>(t.artist+'|'+t.title).toLowerCase()));toAdd=tracks.filter(t=>!have.has((t.artist+'|'+t.title).toLowerCase()))}catch(e){}}
+   j.targetId=await transferTracks(j.target,toAdd,j.name,j.destType==='favorites'?{type:'favorites'}:(j.targetId||j.destExistingId||null),msg);j.lastRun=Date.now();changed=true;
   }catch(e){msg.textContent='Sync failed: '+e.message}
  }
  if(changed)store.set('ftm_sync',jobs);renderSync();
@@ -428,6 +439,38 @@ function previewManualTracksKeep(){
 const _renderAccounts=renderAccounts;
 renderAccounts=function(){_renderAccounts();renderSettings()};
 document.addEventListener('DOMContentLoaded',()=>{renderSettings();ACCOUNT_SERVICES.forEach(s=>{if(isConnected(s.id)&&!(tokens[s.id]||{}).profile)fetchProfile(s.id)})});
+</script>
+<script>
+// Ftransfer music destination choice: new playlist, existing playlist, or favorites.
+let targetPlaylists=[];
+function renderDest(){
+ const type=document.getElementById('destType').value;
+ document.getElementById('destExisting').hidden=type!=='existing';
+ document.getElementById('newPlName').disabled=type!=='new';
+ document.getElementById('destNote').textContent=type==='favorites'?'Tracks will be added to Favorites / Liked on the target account.':(type==='existing'?'Tracks will be added to the existing playlist you choose.':'A new playlist will be created with the name above.');
+ if(typeof applyLang==='function'&&ftmLang!=='en')applyLang(ftmLang);
+}
+async function loadTargetPlaylists(){
+ const id=document.getElementById('plTarget').value,sel=document.getElementById('destPlaylist');
+ sel.innerHTML='<option>Loading...</option>';
+ try{targetPlaylists=await loadPlaylists(id);
+  sel.innerHTML=targetPlaylists.map(p=>`<option value="${p.id}">${p.name.replace(/</g,'&lt;')}${p.count!==''?' ('+p.count+' tracks)':''}</option>`).join('')||'<option value="">No playlists found.</option>';
+ }catch(e){sel.innerHTML='';alert(e.message)}
+ if(typeof applyLang==='function'&&ftmLang!=='en')applyLang(ftmLang);
+}
+function chosenDestination(){
+ const type=document.getElementById('destType').value;
+ return {type,existingId:type==='existing'?document.getElementById('destPlaylist').value:null};
+}
+async function addFavorites(id,ids){
+ if(id==='spotify'){const trackIds=ids.map(u=>String(u).split(':').pop());for(let i=0;i<trackIds.length;i+=50)await api(id,'https://api.spotify.com/v1/me/tracks',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:trackIds.slice(i,i+50)})});return}
+ if(id==='ytmusic'){for(const v of ids)await api(id,`https://www.googleapis.com/youtube/v3/videos/rate?id=${v}&rating=like`,{method:'POST'});return}
+ if(id==='deezer'){for(const t of ids)await api(id,'https://api.deezer.com/user/me/tracks',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({track_id:t})});return}
+ if(id==='soundcloud'){for(const t of ids)await api(id,`https://api.soundcloud.com/me/favorites/${t}`,{method:'PUT'});return}
+ if(id==='apple'){await MusicKit.getInstance().api.music('/v1/me/favorites?ids[songs]='+ids.join(','),{method:'POST'});return}
+ throw new Error(svcName(id)+' favorites are not available through its public API.');
+}
+document.addEventListener('DOMContentLoaded',renderDest);
 </script>
 <script>
 // Ftransfer music languages: English, Arabic (fusha), Spanish, French.
@@ -519,6 +562,16 @@ const I18N={
 "Select none":{ar:"لا تختر شيئا",es:"No seleccionar ninguna",fr:"Ne rien sélectionner"},
 "Choose tracks":{ar:"اختر الأغاني",es:"Elegir canciones",fr:"Choisir les titres"},
 "All accounts disconnected and keys cleared.":{ar:"فصلت كل الحسابات ومسحت المفاتيح.",es:"Todas las cuentas desconectadas y claves borradas.",fr:"Tous les comptes déconnectés et clés effacées."},
+"Where should it go on the target account?":{ar:"أين تريد وضعها في حساب الهدف؟",es:"¿Dónde quieres ponerla en la cuenta de destino?",fr:"Où voulez-vous la mettre sur le compte cible ?"},
+"New playlist":{ar:"قائمة جديدة",es:"Lista nueva",fr:"Nouvelle liste"},
+"Existing playlist":{ar:"قائمة موجودة",es:"Lista existente",fr:"Liste existante"},
+"Favorites / Liked":{ar:"المفضلة / المعجب بها",es:"Favoritos / Me gusta",fr:"Favoris / Aimés"},
+"Load target playlists":{ar:"حمّل قوائم الهدف",es:"Cargar listas del destino",fr:"Charger les listes de la cible"},
+"Choose the existing playlist":{ar:"اختر القائمة الموجودة",es:"Elige la lista existente",fr:"Choisissez la liste existante"},
+"Tracks will be added to Favorites / Liked on the target account.":{ar:"ستضاف الأغاني إلى المفضلة في حساب الهدف.",es:"Las canciones se añadirán a Favoritos en la cuenta de destino.",fr:"Les titres seront ajoutés aux Favoris du compte cible."},
+"Tracks will be added to the existing playlist you choose.":{ar:"ستضاف الأغاني إلى القائمة الموجودة التي تختارها.",es:"Las canciones se añadirán a la lista existente que elijas.",fr:"Les titres seront ajoutés à la liste existante choisie."},
+"A new playlist will be created with the name above.":{ar:"ستنشأ قائمة جديدة بالاسم في الأعلى.",es:"Se creará una lista nueva con el nombre de arriba.",fr:"Une nouvelle liste sera créée avec le nom ci-dessus."},
+
 };
 let ftmLang=localStorage.getItem('ftm_lang')||'en';
 const origText=new WeakMap();
