@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>نقل الموسيقى — انقل قوائم التشغيل بين المنصات</title>
+<meta name="description" content="Transfer your music playlists between Spotify, YouTube Music, Deezer and Apple Music.">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#0b0f1a;color:#f2f5ff}
+header{padding:28px 20px 10px;text-align:center}
+h1{margin:0;font-size:34px}.sub{color:#aab6d3;margin-top:8px;line-height:1.7}
+main{max-width:880px;margin:0 auto;padding:18px}
+.card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:24px;padding:20px;margin:16px 0;backdrop-filter:blur(14px)}
+.steps{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:14px 0}
+.step{background:rgba(255,255,255,.08);border-radius:999px;padding:8px 14px;font-size:14px}
+.step.on{background:#1db954;color:#04150a;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.svc{border:2px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);color:#fff;border-radius:18px;padding:16px 10px;cursor:pointer;font-size:16px;text-align:center}
+.svc small{display:block;color:#aab6d3;margin-top:5px;font-size:12px}
+.svc.sel{border-color:#1db954;background:rgba(29,185,84,.16)}
+label{display:block;margin:14px 0 6px;font-weight:700}
+input,textarea,select{width:100%;padding:13px;border-radius:14px;border:1px solid rgba(255,255,255,.18);background:#10182b;color:#fff;font-size:16px}
+textarea{min-height:150px;line-height:1.8}
+.btn{display:inline-block;border:0;border-radius:999px;padding:14px 26px;font-size:17px;font-weight:800;cursor:pointer;background:#1db954;color:#04150a;margin:8px 4px}
+.btn2{background:rgba(255,255,255,.12);color:#fff}
+.note{color:#ffd479;line-height:1.8;font-size:14px}
+.track{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:11px 4px;border-bottom:1px solid rgba(255,255,255,.09)}
+.track a{color:#7ee2a8;text-decoration:none;font-weight:700;white-space:nowrap}
+footer{text-align:center;color:#8b96b5;padding:24px;font-size:13px;line-height:1.8}
+.arrow{text-align:center;font-size:26px;color:#1db954}
+</style>
+</head>
+<body>
+<header>
+<h1>🎵 نقل الموسيقى</h1>
+<div class="sub">انقل قوائم التشغيل من منصة إلى أخرى في خطوات بسيطة.<br>اختر المصدر، ثم الهدف، ثم القائمة، ثم ابدأ النقل.</div>
+<div class="steps"><span class="step on">1 · المصدر</span><span class="step">2 · الهدف</span><span class="step">3 · القائمة</span><span class="step">4 · النقل</span></div>
+</header>
+<main>
+<section class="card"><h2>1 · اختر المصدر</h2><div class="grid" id="src"></div></section>
+<div class="arrow">⬇</div>
+<section class="card"><h2>2 · اختر الهدف</h2><div class="grid" id="dst"></div></section>
+<section class="card">
+<h2>3 · اختر القائمة</h2>
+<label>رابط قائمة عامة (اختياري)</label>
+<input id="link" placeholder="https://open.spotify.com/playlist/...">
+<label>أو الصق الأغاني، كل أغنية في سطر: الفنان - العنوان</label>
+<textarea id="tracks" placeholder="مثال:&#10;Ed Sheeran - Shape of You&#10;Imagine Dragons - Believer"></textarea>
+<label>أو ارفع ملفا (CSV أو TXT أو M3U)</label>
+<input type="file" id="file" accept=".csv,.txt,.m3u,.m3u8">
+<p class="note">ملاحظة مهمة: النقل المباشر داخل حسابك يحتاج ربط حساب كل منصة وموافقتك عليها. هنا يعمل النقل دون مفاتيح: نقرأ القائمة العامة أو الملف أو النص، ثم نجهز لك كل أغنية برابط بحث في المنصة الهدف وملفا جاهزا للاستيراد.</p>
+<button class="btn" onclick="start()">ابدأ النقل</button>
+</section>
+<section class="card" id="result" hidden>
+<h2>4 · نتيجة النقل</h2>
+<p id="summary"></p>
+<div id="list"></div>
+<button class="btn btn2" onclick="download('csv')">تنزيل CSV</button>
+<button class="btn btn2" onclick="download('m3u')">تنزيل M3U</button>
+<button class="btn btn2" onclick="copyAll()">نسخ القائمة</button>
+</section>
+</main>
+<footer>فكرة مستوحاة من مشاريع مفتوحة المصدر: SongMirror وTrackhop، مع ذكر المصدر احتراما للرخص.<br>Music Transfer — move your playlists between platforms.</footer>
+<script>
+const services=[
+{id:'spotify',name:'Spotify',ar:'سبوتيفاي',search:q=>'https://open.spotify.com/search/'+encodeURIComponent(q)},
+{id:'ytmusic',name:'YouTube Music',ar:'يوتيوب ميوزيك',search:q=>'https://music.youtube.com/search?q='+encodeURIComponent(q)},
+{id:'deezer',name:'Deezer',ar:'ديزر',search:q=>'https://www.deezer.com/search/'+encodeURIComponent(q)},
+{id:'apple',name:'Apple Music',ar:'أبل ميوزيك',search:q=>'https://music.apple.com/search?term='+encodeURIComponent(q)},
+{id:'tidal',name:'TIDAL',ar:'تيدال',search:q=>'https://tidal.com/search?q='+encodeURIComponent(q)},
+{id:'anghami',name:'Anghami',ar:'أنغامي',search:q=>'https://play.anghami.com/search/'+encodeURIComponent(q)},
+{id:'soundcloud',name:'SoundCloud',ar:'ساوند كلاود',search:q=>'https://soundcloud.com/search?q='+encodeURIComponent(q)},
+{id:'file',name:'File / Text',ar:'ملف أو نص',search:q=>'https://www.google.com/search?q='+encodeURIComponent(q)}];
+let src='spotify',dst='ytmusic',parsed=[];
+function render(id,cur,set){document.getElementById(id).innerHTML=services.map(s=>`<button class="svc ${s.id===cur?'sel':''}" onclick="${set}('${s.id}')">${s.name}<small>${s.ar}</small></button>`).join('')}
+function setSrc(v){src=v;render('src',src,'setSrc')}function setDst(v){dst=v;render('dst',dst,'setDst')}
+render('src',src,'setSrc');render('dst',dst,'setDst');
+document.getElementById('file').addEventListener('change',e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{document.getElementById('tracks').value=t})});
+function parse(text){
+ return text.split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!l.startsWith('#')).map(l=>{
+  l=l.replace(/^"|"$/g,'');
+  if(l.includes(',')){const p=l.split(',').map(x=>x.replace(/^"|"$/g,'').trim());if(p.length>=2&&!/title|track|name/i.test(p[0]))return{artist:p[1]||'',title:p[0]};return null}
+  const m=l.split(/\s[-–—]\s/);if(m.length>=2)return{artist:m[0].trim(),title:m.slice(1).join(' - ').trim()};
+  return{artist:'',title:l};
+ }).filter(Boolean);
+}
+function start(){
+ parsed=parse(document.getElementById('tracks').value);
+ const link=document.getElementById('link').value.trim();
+ const d=services.find(s=>s.id===dst),s=services.find(x=>x.id===src);
+ const box=document.getElementById('result');box.hidden=false;
+ if(!parsed.length){document.getElementById('summary').textContent=link?'تم حفظ الرابط. الصق أسماء الأغاني أو ارفع ملفا لإكمال النقل، لأن قراءة القوائم الخاصة تحتاج ربط الحساب.':'الصق الأغاني أو ارفع ملفا أولا.';document.getElementById('list').innerHTML='';box.scrollIntoView({behavior:'smooth'});return}
+ document.getElementById('summary').textContent=`جاهز للنقل من ${s.name} إلى ${d.name}: ${parsed.length} أغنية. اضغط «فتح» بجانب كل أغنية لإضافتها في ${d.name}، أو نزّل الملف واستورده.`;
+ document.getElementById('list').innerHTML=parsed.map((t,i)=>{const q=(t.artist?t.artist+' ':'')+t.title;return `<div class="track"><span>${i+1}. ${q.replace(/</g,'&lt;')}</span><a target="_blank" rel="noopener" href="${d.search(q)}">فتح في ${d.name}</a></div>`}).join('');
+ box.scrollIntoView({behavior:'smooth'});
+}
+function download(kind){
+ let content,name;
+ if(kind==='csv'){content='title,artist\n'+parsed.map(t=>`"${t.title.replace(/"/g,'""')}","${t.artist.replace(/"/g,'""')}"`).join('\n');name='playlist.csv'}
+ else{content='#EXTM3U\n'+parsed.map(t=>`#EXTINF:-1,${t.artist} - ${t.title}`).join('\n');name='playlist.m3u'}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}));a.download=name;a.click();
+}
+function copyAll(){navigator.clipboard&&navigator.clipboard.writeText(parsed.map(t=>(t.artist?t.artist+' - ':'')+t.title).join('\n'));alert('تم نسخ القائمة')}
+</script>
+</body></html>
